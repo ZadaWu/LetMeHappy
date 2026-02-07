@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion';
-import { BookHeart, BookOpen, Frown, Sun, ArrowRight } from 'lucide-react';
+import { BookHeart, BookOpen, Frown, Sun, Smile, Zap, CloudRain, Flame, ArrowRight } from 'lucide-react';
 
 interface JournalSavedPageProps {
   wordCount: number;
@@ -13,15 +13,17 @@ interface JournalSavedPageProps {
 
 const moodIcons: Record<string, { icon: React.ComponentType<{ className?: string }>; color: string }> = {
   down: { icon: Frown, color: '#8A8A8A' },
-  sad: { icon: Frown, color: '#7A9EBF' },
+  sad: { icon: CloudRain, color: '#7A9EBF' },
   peaceful: { icon: Sun, color: '#87CEEB' },
-  happy: { icon: Sun, color: '#C9A962' },
+  happy: { icon: Smile, color: '#C9A962' },
+  excited: { icon: Zap, color: '#6E9E6E' },
+  angry: { icon: Flame, color: '#B85454' },
 };
 
 export function JournalSavedPage({
-  wordCount = 128,
-  totalEntries = 23,
-  dayStreak = 7,
+  wordCount,
+  totalEntries,
+  dayStreak,
   moodBefore = 'down',
   moodAfter = 'peaceful',
   onViewAll,

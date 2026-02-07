@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Plus,
   BookOpen,
@@ -10,16 +11,15 @@ import {
   BarChart3,
   User,
 } from 'lucide-react';
+import { getGoals, getUserStats, type Goal } from '../services/api';
 
 interface GoalManagementPageProps {
   onAddGoal: () => void;
   onGoalClick: (goalId: string) => void;
-  onTabChange?: (tab: string) => void;
+  onTabChange?: (tab: 'home' | 'history' | 'profile') => void;
 }
 
-interface Goal {
-  id: string;
-  name: string;
+type GoalCard = Goal & {
   icon: React.ComponentType<{ className?: string }>;
   iconColor: string;
   iconBg: string;
@@ -28,57 +28,75 @@ interface Goal {
   progressValue: string;
   progressPercent: number;
   progressColor: string;
-}
-
-const mockGoals: Goal[] = [
-  {
-    id: '1',
-    name: 'Learn a New Language',
-    icon: BookOpen,
-    iconColor: '#6E9E6E',
-    iconBg: '#6E9E6E20',
-    dueText: 'Due in 45 days',
-    progressLabel: 'Progress',
-    progressValue: '65%',
-    progressPercent: 65,
-    progressColor: '#6E9E6E',
-  },
-  {
-    id: '2',
-    name: 'Exercise Daily',
-    icon: Dumbbell,
-    iconColor: '#C9A962',
-    iconBg: '#C9A96220',
-    dueText: 'Ongoing · 7 day streak',
-    progressLabel: 'This Week',
-    progressValue: '5/7 days',
-    progressPercent: 71,
-    progressColor: '#C9A962',
-  },
-  {
-    id: '3',
-    name: 'Journal Every Night',
-    icon: PenLine,
-    iconColor: '#7A9EBF',
-    iconBg: '#7A9EBF20',
-    dueText: 'Due in 30 days',
-    progressLabel: 'Progress',
-    progressValue: '40%',
-    progressPercent: 40,
-    progressColor: '#7A9EBF',
-  },
-];
-
-const stats = [
-  { value: '3', label: 'Active', color: '#6E9E6E', bg: '#6E9E6E20' },
-  { value: '12', label: 'Completed', color: '#C9A962', bg: '#C9A96220' },
-  { value: '7', label: 'Day Streak', color: '#B85454', bg: '#B8545420' },
-];
+};
 
 export function GoalManagementPage({
   onAddGoal,
   onGoalClick,
+  onTabChange,
 }: GoalManagementPageProps) {
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [stats, setStats] = useState([
+    { value: '0', label: 'Active', color: '#6E9E6E', bg: '#6E9E6E20' },
+    { value: '0', label: 'Completed', color: '#C9A962', bg: '#C9A96220' },
+    { value: '0', label: 'Day Streak', color: '#B85454', bg: '#B8545420' },
+  ]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+    Promise.allSettled([getGoals(true), getUserStats()])
+      .then(([goalsResult, statsResult]) => {
+        if (!mounted) return;
+        if (goalsResult.status === 'fulfilled') {
+          setGoals(goalsResult.value);
+        } else {
+          console.warn('load goals failed:', goalsResult.reason);
+        }
+
+        if (statsResult.status === 'fulfilled') {
+          const statsRes = statsResult.value;
+          setStats([
+            { value: String(statsRes.active_goals), label: 'Active', color: '#6E9E6E', bg: '#6E9E6E20' },
+            { value: String(statsRes.completed_goals), label: 'Completed', color: '#C9A962', bg: '#C9A96220' },
+            { value: String(statsRes.day_streak), label: 'Day Streak', color: '#B85454', bg: '#B8545420' },
+          ]);
+        } else {
+          console.warn('load stats failed:', statsResult.reason);
+        }
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const goalCards: GoalCard[] = useMemo(
+    () =>
+      goals.map((goal, index) => {
+        const iconList = [BookOpen, Dumbbell, PenLine];
+        const iconColors = ['#6E9E6E', '#C9A962', '#7A9EBF'];
+        const selected = index % iconList.length;
+        const deadlineText = goal.deadline
+          ? `Due ${new Date(goal.deadline).toLocaleDateString()}`
+          : 'No deadline';
+        return {
+          ...goal,
+          icon: iconList[selected],
+          iconColor: iconColors[selected],
+          iconBg: `${iconColors[selected]}20`,
+          dueText: deadlineText,
+          progressLabel: 'Progress',
+          progressValue: `${goal.progress}%`,
+          progressPercent: goal.progress,
+          progressColor: iconColors[selected],
+        };
+      }),
+    [goals]
+  );
+
   return (
     <div className="min-h-screen bg-[var(--color-bg-primary)] flex flex-col">
       {/* Header */}
@@ -134,7 +152,13 @@ export function GoalManagementPage({
             Active Goals
           </h3>
 
-          {mockGoals.map((goal, index) => {
+          {loading && (
+            <div className="text-xs text-[var(--color-text-muted)]">Loading goals...</div>
+          )}
+          {!loading && goalCards.length === 0 && (
+            <div className="text-xs text-[var(--color-text-muted)]">No goals yet. Create your first goal.</div>
+          )}
+          {goalCards.map((goal, index) => {
             const Icon = goal.icon;
             return (
               <motion.button
@@ -158,7 +182,7 @@ export function GoalManagementPage({
                     </div>
                     <div className="flex flex-col items-start gap-0.5">
                       <span className="text-[15px] font-semibold text-[var(--color-text-primary)]">
-                        {goal.name}
+                        {goal.title}
                       </span>
                       <span className="text-xs text-[var(--color-text-muted)]">
                         {goal.dueText}
@@ -206,9 +230,27 @@ export function GoalManagementPage({
               Goals
             </span>
           </div>
-          <LayoutGrid className="w-[22px] h-[22px] text-[var(--color-text-muted)]" />
-          <BarChart3 className="w-[22px] h-[22px] text-[var(--color-text-muted)]" />
-          <User className="w-[22px] h-[22px] text-[var(--color-text-muted)]" />
+          <button
+            type="button"
+            onClick={() => onTabChange?.('home')}
+            className="w-9 h-9 rounded-lg flex items-center justify-center"
+          >
+            <LayoutGrid className="w-[22px] h-[22px] text-[var(--color-text-muted)]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange?.('history')}
+            className="w-9 h-9 rounded-lg flex items-center justify-center"
+          >
+            <BarChart3 className="w-[22px] h-[22px] text-[var(--color-text-muted)]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange?.('profile')}
+            className="w-9 h-9 rounded-lg flex items-center justify-center"
+          >
+            <User className="w-[22px] h-[22px] text-[var(--color-text-muted)]" />
+          </button>
         </div>
       </div>
     </div>

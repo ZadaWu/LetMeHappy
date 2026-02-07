@@ -1,16 +1,31 @@
 """
 Firestore database service for data persistence.
 """
-from datetime import datetime
+import asyncio
+import logging
+from datetime import datetime, timezone
 from typing import Any
 from google.cloud import firestore
 from firebase_admin import firestore as admin_firestore
 
 from app.core.firebase import get_firebase_app
+from app.services.stats_cache import invalidate_user_stats_cache
 
 
 # Initialize Firestore client
 _db: firestore.Client | None = None
+logger = logging.getLogger(__name__)
+
+
+def _query_count(query) -> int:
+    """Count docs with aggregation query, fallback to streaming count."""
+    try:
+        result = query.count().get()
+        if result and result[0]:
+            return int(result[0][0].value)
+        return 0
+    except Exception:
+        return sum(1 for _ in query.stream())
 
 
 def get_db() -> firestore.Client:
@@ -32,6 +47,7 @@ GOALS_COLLECTION = "goals"
 async def create_goal(user_id: str, goal_data: dict[str, Any]) -> dict[str, Any]:
     """Create a new goal for a user."""
     db = get_db()
+    logger.info("Firestore create_goal start | uid=%s", user_id)
     goal_data["user_id"] = user_id
     goal_data["created_at"] = datetime.utcnow()
     goal_data["updated_at"] = datetime.utcnow()
@@ -41,6 +57,8 @@ async def create_goal(user_id: str, goal_data: dict[str, Any]) -> dict[str, Any]
     doc_ref = db.collection(GOALS_COLLECTION).document()
     goal_data["id"] = doc_ref.id
     doc_ref.set(goal_data)
+    logger.info("Firestore create_goal success | uid=%s | goal_id=%s", user_id, doc_ref.id)
+    invalidate_user_stats_cache(user_id)
 
     return goal_data
 
@@ -48,14 +66,39 @@ async def create_goal(user_id: str, goal_data: dict[str, Any]) -> dict[str, Any]
 async def get_user_goals(user_id: str, active_only: bool = True) -> list[dict[str, Any]]:
     """Get all goals for a user."""
     db = get_db()
-    query = db.collection(GOALS_COLLECTION).where("user_id", "==", user_id)
+    docs = db.collection(GOALS_COLLECTION).where("user_id", "==", user_id).stream()
+    goals = [doc.to_dict() for doc in docs]
 
     if active_only:
-        query = query.where("is_active", "==", True)
+        goals = [goal for goal in goals if goal.get("is_active", True)]
 
-    docs = query.order_by("created_at", direction=firestore.Query.DESCENDING).stream()
+    # Sort in memory to avoid requiring composite Firestore index.
+    # Normalize all time-like values to unix timestamp to avoid datetime type/timezone compare errors.
+    def _created_at_ts(goal: dict[str, Any]) -> float:
+        value = goal.get("created_at")
+        if value is None:
+            return 0.0
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                return value.replace(tzinfo=timezone.utc).timestamp()
+            return value.timestamp()
+        if hasattr(value, "timestamp"):
+            try:
+                return float(value.timestamp())
+            except Exception:
+                return 0.0
+        if isinstance(value, str):
+            try:
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=timezone.utc)
+                return parsed.timestamp()
+            except ValueError:
+                return 0.0
+        return 0.0
 
-    return [doc.to_dict() for doc in docs]
+    goals.sort(key=_created_at_ts, reverse=True)
+    return goals
 
 
 async def get_goal(goal_id: str) -> dict[str, Any] | None:
@@ -73,8 +116,11 @@ async def update_goal(goal_id: str, updates: dict[str, Any]) -> dict[str, Any] |
     db = get_db()
     doc_ref = db.collection(GOALS_COLLECTION).document(goal_id)
 
+    goal = await get_goal(goal_id)
     updates["updated_at"] = datetime.utcnow()
     doc_ref.update(updates)
+    if goal and goal.get("user_id"):
+        invalidate_user_stats_cache(goal["user_id"])
 
     return (await get_goal(goal_id))
 
@@ -83,7 +129,10 @@ async def delete_goal(goal_id: str) -> bool:
     """Soft delete a goal (set is_active to False)."""
     db = get_db()
     doc_ref = db.collection(GOALS_COLLECTION).document(goal_id)
+    goal = await get_goal(goal_id)
     doc_ref.update({"is_active": False, "updated_at": datetime.utcnow()})
+    if goal and goal.get("user_id"):
+        invalidate_user_stats_cache(goal["user_id"])
     return True
 
 
@@ -111,6 +160,8 @@ async def check_in_goal(goal_id: str, progress_increment: int = 5) -> dict[str, 
 
     doc_ref = db.collection(GOALS_COLLECTION).document(goal_id)
     doc_ref.update(updates)
+    if goal.get("user_id"):
+        invalidate_user_stats_cache(goal["user_id"])
 
     return (await get_goal(goal_id))
 
@@ -220,7 +271,19 @@ async def create_journal_entry(user_id: str, entry_data: dict[str, Any]) -> dict
 
     doc_ref = db.collection(JOURNAL_COLLECTION).document()
     entry_data["id"] = doc_ref.id
+    logger.info(
+        "Writing journal entry to Firestore | collection=%s | doc_id=%s | uid=%s",
+        JOURNAL_COLLECTION,
+        doc_ref.id,
+        user_id,
+    )
     doc_ref.set(entry_data)
+    logger.info(
+        "Firestore write completed | collection=%s | doc_id=%s",
+        JOURNAL_COLLECTION,
+        doc_ref.id,
+    )
+    invalidate_user_stats_cache(user_id)
 
     return entry_data
 
@@ -248,12 +311,15 @@ async def get_journal_entry(entry_id: str) -> dict[str, Any] | None:
 async def update_journal_entry(entry_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
     """Update a journal entry."""
     db = get_db()
+    existing = await get_journal_entry(entry_id)
     updates["updated_at"] = datetime.utcnow()
     if "content" in updates:
         updates["word_count"] = len(updates["content"].split())
 
     doc_ref = db.collection(JOURNAL_COLLECTION).document(entry_id)
     doc_ref.update(updates)
+    if existing and existing.get("user_id"):
+        invalidate_user_stats_cache(existing["user_id"])
 
     return (await get_journal_entry(entry_id))
 
@@ -261,7 +327,10 @@ async def update_journal_entry(entry_id: str, updates: dict[str, Any]) -> dict[s
 async def delete_journal_entry(entry_id: str) -> bool:
     """Delete a journal entry."""
     db = get_db()
+    entry = await get_journal_entry(entry_id)
     db.collection(JOURNAL_COLLECTION).document(entry_id).delete()
+    if entry and entry.get("user_id"):
+        invalidate_user_stats_cache(entry["user_id"])
     return True
 
 
@@ -281,6 +350,7 @@ async def log_meditation_session(user_id: str, session_data: dict[str, Any]) -> 
     doc_ref = db.collection(MEDITATION_COLLECTION).document()
     session_data["id"] = doc_ref.id
     doc_ref.set(session_data)
+    invalidate_user_stats_cache(user_id)
 
     return session_data
 
@@ -301,20 +371,22 @@ async def get_meditation_history(user_id: str, limit: int = 30) -> list[dict[str
 async def get_meditation_stats(user_id: str) -> dict[str, Any]:
     """Get meditation statistics for a user."""
     db = get_db()
-    docs = list(
-        db.collection(MEDITATION_COLLECTION)
-        .where("user_id", "==", user_id)
-        .stream()
-    )
 
-    total_sessions = len(docs)
-    total_duration = sum(doc.to_dict().get("duration_seconds", 0) for doc in docs)
+    def _load() -> dict[str, Any]:
+        docs = list(
+            db.collection(MEDITATION_COLLECTION)
+            .where("user_id", "==", user_id)
+            .stream()
+        )
+        total_sessions = len(docs)
+        total_duration = sum(doc.to_dict().get("duration_seconds", 0) for doc in docs)
+        return {
+            "total_sessions": total_sessions,
+            "total_duration_seconds": total_duration,
+            "total_duration_formatted": f"{total_duration // 3600}h {(total_duration % 3600) // 60}m",
+        }
 
-    return {
-        "total_sessions": total_sessions,
-        "total_duration_seconds": total_duration,
-        "total_duration_formatted": f"{total_duration // 3600}h {(total_duration % 3600) // 60}m",
-    }
+    return await asyncio.to_thread(_load)
 
 
 # =============================================================================
@@ -333,6 +405,7 @@ async def log_mood(user_id: str, mood_data: dict[str, Any]) -> dict[str, Any]:
     doc_ref = db.collection(MOOD_HISTORY_COLLECTION).document()
     mood_data["id"] = doc_ref.id
     doc_ref.set(mood_data)
+    invalidate_user_stats_cache(user_id)
 
     return mood_data
 
@@ -358,38 +431,38 @@ async def get_user_stats(user_id: str) -> dict[str, Any]:
     """Get comprehensive stats for a user."""
     db = get_db()
 
-    # Count mood check-ins
-    mood_docs = list(
-        db.collection(MOOD_HISTORY_COLLECTION)
-        .where("user_id", "==", user_id)
-        .stream()
+    def _load_mood_docs() -> list:
+        return list(
+            db.collection(MOOD_HISTORY_COLLECTION)
+            .where("user_id", "==", user_id)
+            .stream()
+        )
+
+    def _count_journal() -> int:
+        query = db.collection(JOURNAL_COLLECTION).where("user_id", "==", user_id)
+        return _query_count(query)
+
+    def _load_goal_docs() -> list:
+        return list(
+            db.collection(GOALS_COLLECTION)
+            .where("user_id", "==", user_id)
+            .stream()
+        )
+
+    mood_docs_task = asyncio.to_thread(_load_mood_docs)
+    journal_count_task = asyncio.to_thread(_count_journal)
+    goal_docs_task = asyncio.to_thread(_load_goal_docs)
+    meditation_stats_task = asyncio.create_task(get_meditation_stats(user_id))
+
+    mood_docs, journal_count, goal_docs, meditation_stats = await asyncio.gather(
+        mood_docs_task,
+        journal_count_task,
+        goal_docs_task,
+        meditation_stats_task,
     )
 
-    # Count journal entries
-    journal_docs = list(
-        db.collection(JOURNAL_COLLECTION)
-        .where("user_id", "==", user_id)
-        .stream()
-    )
-
-    # Count active goals
-    active_goals = list(
-        db.collection(GOALS_COLLECTION)
-        .where("user_id", "==", user_id)
-        .where("is_active", "==", True)
-        .stream()
-    )
-
-    # Count completed goals
-    completed_goals = list(
-        db.collection(GOALS_COLLECTION)
-        .where("user_id", "==", user_id)
-        .where("is_active", "==", False)
-        .stream()
-    )
-
-    # Get meditation stats
-    meditation_stats = await get_meditation_stats(user_id)
+    active_goals = [doc for doc in goal_docs if doc.to_dict().get("is_active", True)]
+    completed_goals = [doc for doc in goal_docs if not doc.to_dict().get("is_active", True)]
 
     # Calculate streak (simplified - consecutive days with mood check-ins)
     streak = calculate_streak(mood_docs)
@@ -401,7 +474,7 @@ async def get_user_stats(user_id: str) -> dict[str, Any]:
         "check_ins": len(mood_docs),
         "day_streak": streak,
         "top_mood": top_mood,
-        "journal_entries": len(journal_docs),
+        "journal_entries": journal_count,
         "active_goals": len(active_goals),
         "completed_goals": len(completed_goals),
         "meditation": meditation_stats,

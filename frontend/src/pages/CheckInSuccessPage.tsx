@@ -11,10 +11,10 @@ interface CheckInSuccessPageProps {
 }
 
 export function CheckInSuccessPage({
-  goalName = 'Learn a New Language',
-  progressBefore = 60,
-  progressAfter = 65,
-  dayStreak = 8,
+  goalName,
+  progressBefore,
+  progressAfter,
+  dayStreak,
   onLogProgress,
   onHome,
 }: CheckInSuccessPageProps) {

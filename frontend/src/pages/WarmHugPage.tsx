@@ -1,5 +1,7 @@
 import { motion } from 'framer-motion';
+import { useState } from 'react';
 import { ChevronLeft, Heart, Quote, Sparkles, Music, MessageCircle, PenLine } from 'lucide-react';
+import { requestWarmHug } from '../services/api';
 
 interface WarmHugPageProps {
   onBack: () => void;
@@ -21,6 +23,9 @@ const actions: ActionItem[] = [
 ];
 
 export function WarmHugPage({ onBack, onMusic, onChat, onJournal }: WarmHugPageProps) {
+  const [hugMessage, setHugMessage] = useState<string | null>(null);
+  const [hugging, setHugging] = useState(false);
+
   const handleAction = (action: 'music' | 'chat' | 'journal') => {
     switch (action) {
       case 'music':
@@ -35,9 +40,17 @@ export function WarmHugPage({ onBack, onMusic, onChat, onJournal }: WarmHugPageP
     }
   };
 
-  const handleHug = () => {
-    // Could trigger a haptic feedback or animation
-    console.log('Sending a warm hug!');
+  const handleHug = async () => {
+    setHugging(true);
+    try {
+      const res = await requestWarmHug();
+      setHugMessage(res.message);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Warm hug failed';
+      setHugMessage(message);
+    } finally {
+      setHugging(false);
+    }
   };
 
   return (
@@ -139,8 +152,12 @@ export function WarmHugPage({ onBack, onMusic, onChat, onJournal }: WarmHugPageP
         <div className="flex-1" />
 
         {/* Hug Button */}
+        {hugMessage && (
+          <p className="text-xs text-[var(--color-text-muted)] text-center">{hugMessage}</p>
+        )}
         <button
           onClick={handleHug}
+          disabled={hugging}
           className="w-full h-14 rounded-[28px] flex items-center justify-center gap-2"
           style={{
             background: 'linear-gradient(90deg, #C9A962 0%, #8B7A42 100%)',
@@ -148,7 +165,7 @@ export function WarmHugPage({ onBack, onMusic, onChat, onJournal }: WarmHugPageP
         >
           <Heart className="w-5 h-5 text-[var(--color-bg-primary)]" />
           <span className="text-base font-semibold text-[var(--color-bg-primary)]">
-            Give Yourself a Hug
+            {hugging ? 'Sending Hug...' : 'Give Yourself a Hug'}
           </span>
         </button>
       </main>

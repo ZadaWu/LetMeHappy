@@ -1,0 +1,44 @@
+[
+  {
+    "name": "login-page",
+    "status": "passed",
+    "startedAt": "2026-02-07T08:23:43.237Z",
+    "finishedAt": "2026-02-07T08:23:46.902Z"
+  },
+  {
+    "name": "home-page",
+    "status": "passed",
+    "startedAt": "2026-02-07T08:23:46.902Z",
+    "finishedAt": "2026-02-07T08:23:47.522Z"
+  },
+  {
+    "name": "peaceful-meditation-flow",
+    "status": "passed",
+    "startedAt": "2026-02-07T08:23:47.522Z",
+    "finishedAt": "2026-02-07T08:23:49.666Z"
+  },
+  {
+    "name": "excited-goal-flow",
+    "status": "passed",
+    "startedAt": "2026-02-07T08:23:49.666Z",
+    "finishedAt": "2026-02-07T08:23:53.940Z"
+  },
+  {
+    "name": "sad-chat-and-music-flow",
+    "status": "passed",
+    "startedAt": "2026-02-07T08:23:53.940Z",
+    "finishedAt": "2026-02-07T08:24:03.303Z"
+  },
+  {
+    "name": "angry-exercise-flow",
+    "status": "passed",
+    "startedAt": "2026-02-07T08:24:03.303Z",
+    "finishedAt": "2026-02-07T08:24:05.749Z"
+  },
+  {
+    "name": "down-warm-hug-flow",
+    "status": "passed",
+    "startedAt": "2026-02-07T08:24:05.749Z",
+    "finishedAt": "2026-02-07T08:24:07.463Z"
+  }
+]

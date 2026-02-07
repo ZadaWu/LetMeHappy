@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 
 from app.core.prompts import FIRST_AID_GREETING
 from app.middleware.auth import get_current_user, CurrentUser
-from app.models.schemas import MoodRecord, MoodTrackRequest, MoodTrackResponse
+from app.models.schemas import MoodRecord, MoodTrackRequest, MoodTrackResponse, WarmHugResponse
 from app.services import firestore_service
 
 router = APIRouter(prefix="/mood", tags=["Mood"])
@@ -67,3 +67,23 @@ async def get_mood_greeting(mood_type: str):
     """
     greeting = FIRST_AID_GREETING.get(mood_type, FIRST_AID_GREETING["default"])
     return {"mood": mood_type, "greeting": greeting}
+
+
+@router.post("/hug", response_model=WarmHugResponse)
+async def send_warm_hug(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+):
+    """
+    记录一次暖抱抱行为并返回安抚文案
+    """
+    mood_data = {
+        "mood": "down",
+        "intensity": 3,
+        "note": "User requested warm hug",
+    }
+    saved = await firestore_service.log_mood(current_user.uid, mood_data)
+    return WarmHugResponse(
+        success=True,
+        message="抱抱你。你已经很努力了，慢一点也没关系，我会一直在你这边。",
+        recorded_at=saved.get("recorded_at"),
+    )

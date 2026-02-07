@@ -9,12 +9,20 @@ import {
   Mail,
   Vibrate,
 } from 'lucide-react';
+import { createReminder } from '../services/api';
 
 interface GoalReminderPageProps {
+  goalId: string;
   goalName?: string;
   goalDeadline?: string;
   onBack: () => void;
-  onSave: () => void;
+  onSave: (payload: {
+    goalName: string;
+    frequency: string;
+    time: string;
+    notifications: string;
+    nextReminderTime: string;
+  }) => void;
 }
 
 type FrequencyOption = 'daily' | 'weekly' | 'custom';
@@ -26,19 +34,28 @@ interface NotificationSetting {
   enabled: boolean;
 }
 
+function to12Hour(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map(Number);
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const hour = h % 12 || 12;
+  return `${String(hour).padStart(2, '0')}:${String(m).padStart(2, '0')} ${suffix}`;
+}
+
 export function GoalReminderPage({
-  goalName = 'Learn a New Language',
-  goalDeadline = 'March 15, 2026',
+  goalId,
+  goalName = 'Goal',
+  goalDeadline,
   onBack,
   onSave,
 }: GoalReminderPageProps) {
   const [frequency, setFrequency] = useState<FrequencyOption>('daily');
-  const [reminderTime] = useState('09:00 AM');
+  const [reminderTime] = useState('09:00');
   const [notifications, setNotifications] = useState<NotificationSetting[]>([
     { id: 'push', icon: Bell, label: 'Push Notification', enabled: true },
     { id: 'email', icon: Mail, label: 'Email Reminder', enabled: false },
     { id: 'sound', icon: Vibrate, label: 'Sound Alert', enabled: true },
   ]);
+  const [saving, setSaving] = useState(false);
 
   const toggleNotification = (id: string) => {
     setNotifications((prev) =>
@@ -52,9 +69,39 @@ export function GoalReminderPage({
     { value: 'custom', label: 'Custom' },
   ];
 
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const reminder = await createReminder({
+        goal_id: goalId,
+        frequency,
+        time: reminderTime,
+        push_notification: notifications.find((n) => n.id === 'push')?.enabled ?? true,
+        email_reminder: notifications.find((n) => n.id === 'email')?.enabled ?? false,
+        sound_alert: notifications.find((n) => n.id === 'sound')?.enabled ?? true,
+      });
+
+      const enabledTypes = [] as string[];
+      if (reminder.push_notification) enabledTypes.push('Push');
+      if (reminder.email_reminder) enabledTypes.push('Email');
+      if (reminder.sound_alert) enabledTypes.push('Sound');
+
+      onSave({
+        goalName,
+        frequency: frequency.charAt(0).toUpperCase() + frequency.slice(1),
+        time: to12Hour(reminder.time),
+        notifications: enabledTypes.join(', ') || 'None',
+        nextReminderTime: `${frequency === 'daily' ? 'Tomorrow' : 'Next cycle'} at ${to12Hour(reminder.time)}`,
+      });
+    } catch (err) {
+      console.warn('save reminder failed:', err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[var(--color-bg-primary)] flex flex-col">
-      {/* Header */}
       <header className="flex items-center gap-4 pt-[60px] pb-4 px-7">
         <button
           onClick={onBack}
@@ -73,9 +120,7 @@ export function GoalReminderPage({
         <div className="w-10 h-10" />
       </header>
 
-      {/* Content */}
       <main className="flex-1 flex flex-col px-7 gap-6 pb-7">
-        {/* Goal Card */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -90,12 +135,11 @@ export function GoalReminderPage({
               {goalName}
             </span>
             <span className="text-xs text-[var(--color-text-muted)]">
-              Due: {goalDeadline}
+              {goalDeadline ? `Due: ${goalDeadline}` : 'No deadline'}
             </span>
           </div>
         </motion.div>
 
-        {/* Frequency Section */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -122,7 +166,6 @@ export function GoalReminderPage({
           </div>
         </motion.div>
 
-        {/* Time Section */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -135,13 +178,12 @@ export function GoalReminderPage({
           <button className="bg-[#242426] rounded-2xl h-14 px-5 flex items-center justify-between">
             <AlarmClock className="w-5 h-5 text-[var(--color-text-muted)]" />
             <span className="font-serif text-2xl font-semibold text-[var(--color-text-primary)]">
-              {reminderTime}
+              {to12Hour(reminderTime)}
             </span>
             <ChevronDown className="w-5 h-5 text-[var(--color-text-muted)]" />
           </button>
         </motion.div>
 
-        {/* Notification Settings */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -187,15 +229,14 @@ export function GoalReminderPage({
           })}
         </motion.div>
 
-        {/* Spacer */}
         <div className="flex-1" />
 
-        {/* Save Button */}
         <motion.button
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.4, delay: 0.4 }}
-          onClick={onSave}
+          onClick={handleSave}
+          disabled={saving}
           className="w-full h-14 rounded-[28px] flex items-center justify-center gap-2"
           style={{
             background: 'linear-gradient(90deg, #6E9E6E 0%, #4A7A4A 100%)',
@@ -203,7 +244,7 @@ export function GoalReminderPage({
         >
           <Bell className="w-5 h-5 text-[var(--color-text-primary)]" />
           <span className="text-base font-semibold text-[var(--color-text-primary)]">
-            Save Reminder
+            {saving ? 'Saving...' : 'Save Reminder'}
           </span>
         </motion.button>
       </main>

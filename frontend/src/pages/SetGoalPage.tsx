@@ -1,20 +1,75 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ArrowLeft, Target, Calendar, Check } from 'lucide-react';
+import { DayPicker } from 'react-day-picker';
+import 'react-day-picker/style.css';
+import { createGoal } from '../services/api';
 
 interface SetGoalPageProps {
   onBack: () => void;
+  onSave: (goalId: string) => void;
 }
 
 type ReminderOption = 'daily' | 'weekly' | 'none';
 
-export function SetGoalPage({ onBack }: SetGoalPageProps) {
+export function SetGoalPage({ onBack, onSave }: SetGoalPageProps) {
   const [goal, setGoal] = useState('');
   const [deadline, setDeadline] = useState('');
   const [reminder, setReminder] = useState<ReminderOption>('daily');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showCalendar, setShowCalendar] = useState(false);
+  const deadlinePickerRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSave = () => {
-    console.log('Saving goal:', { goal, deadline, reminder });
-    onBack();
+  const selectedDate = deadline ? new Date(`${deadline}T00:00:00`) : undefined;
+  const deadlineDisplay = deadline
+    ? new Date(`${deadline}T00:00:00`).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : '';
+
+  const openDatePicker = () => {
+    setShowCalendar(true);
+  };
+
+  const handleSelectDate = (date: Date | undefined) => {
+    if (!date) {
+      setDeadline('');
+      return;
+    }
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    setDeadline(`${y}-${m}-${d}`);
+    setShowCalendar(false);
+  };
+
+  const handleSave = async () => {
+    if (!goal.trim()) {
+      setError('Goal title is required.');
+      return;
+    }
+
+    const deadlineIso = deadline
+      ? new Date(`${deadline}T00:00:00`).toISOString()
+      : undefined;
+
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await createGoal({
+        title: goal.trim(),
+        deadline: deadlineIso,
+        reminder_frequency: reminder,
+      });
+      onSave(created.id);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to save goal';
+      setError(message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -78,14 +133,56 @@ export function SetGoalPage({ onBack }: SetGoalPageProps) {
             </label>
             <div className="relative">
               <input
-                type="text"
+                ref={deadlinePickerRef}
+                type="date"
                 value={deadline}
                 onChange={(e) => setDeadline(e.target.value)}
-                placeholder="This weekend"
-                className="w-full h-[52px] px-[18px] pr-12 rounded-2xl bg-[#242426] border border-[var(--color-border-light)] text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[#6E9E6E]"
+                className="sr-only"
               />
-              <Calendar className="absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[var(--color-text-muted)]" />
+              <input
+                type="text"
+                value={deadlineDisplay}
+                placeholder="This weekend"
+                readOnly
+                className="w-full h-[52px] px-[18px] pr-12 rounded-2xl bg-[#242426] border border-[var(--color-border-light)] text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none focus:border-[#6E9E6E]"
+                onClick={openDatePicker}
+              />
+              <button
+                type="button"
+                onClick={openDatePicker}
+                className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center"
+              >
+                <Calendar className="w-5 h-5 text-[var(--color-text-muted)]" />
+              </button>
             </div>
+            {showCalendar && (
+              <div className="mt-3 rounded-2xl bg-[#242426] border border-[var(--color-border-light)] p-3">
+                <DayPicker
+                  mode="single"
+                  selected={selectedDate}
+                  onSelect={handleSelectDate}
+                  disabled={{ before: new Date() }}
+                  showOutsideDays
+                  className="w-full"
+                  classNames={{
+                    month: 'w-full',
+                    month_caption: 'flex justify-center pb-3',
+                    caption_label: 'text-sm font-semibold text-[var(--color-text-primary)]',
+                    nav: 'flex items-center gap-1',
+                    button_previous: 'w-8 h-8 rounded-lg text-[var(--color-text-primary)] hover:bg-[#303033]',
+                    button_next: 'w-8 h-8 rounded-lg text-[var(--color-text-primary)] hover:bg-[#303033]',
+                    weekdays: 'grid grid-cols-7 mb-1',
+                    weekday: 'text-center text-xs text-[var(--color-text-muted)]',
+                    week: 'grid grid-cols-7',
+                    day: 'h-10 w-10 mx-auto rounded-xl text-sm text-[var(--color-text-primary)] hover:bg-[#303033]',
+                    selected: 'bg-[#6E9E6E] text-white hover:bg-[#6E9E6E]',
+                    today: 'border border-[#6E9E6E]',
+                    outside: 'text-[var(--color-text-muted)] opacity-40',
+                    disabled: 'text-[var(--color-text-muted)] opacity-30 cursor-not-allowed',
+                  }}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -115,8 +212,10 @@ export function SetGoalPage({ onBack }: SetGoalPageProps) {
         <div className="flex-1" />
 
         {/* Save Button */}
+        {error && <p className="text-xs text-[#B85454]">{error}</p>}
         <button
           onClick={handleSave}
+          disabled={saving}
           className="w-full h-[52px] rounded-[26px] flex items-center justify-center gap-2.5"
           style={{
             background: 'linear-gradient(135deg, #6E9E6E 0%, #4A7A4A 100%)',
@@ -124,7 +223,7 @@ export function SetGoalPage({ onBack }: SetGoalPageProps) {
         >
           <Check className="w-[18px] h-[18px] text-[var(--color-bg-primary)]" />
           <span className="text-sm font-medium text-[var(--color-bg-primary)]">
-            Save Goal
+            {saving ? 'Saving...' : 'Save Goal'}
           </span>
         </button>
       </main>

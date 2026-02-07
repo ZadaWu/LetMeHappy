@@ -1,4 +1,5 @@
 export { HomePage } from './HomePage';
+export { HistoryPage } from './HistoryPage';
 export { FirstAidPage } from './FirstAidPage';
 export { LoginPage } from './LoginPage';
 export { MoodResponsePage } from './MoodResponsePage';

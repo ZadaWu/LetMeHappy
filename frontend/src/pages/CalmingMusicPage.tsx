@@ -21,48 +21,113 @@ interface Track {
   title: string;
   artist: string;
   duration: number;
+  src: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 const tracks: Track[] = [
-  { id: 1, title: 'Peaceful Rain', artist: 'Nature Sounds Collection', duration: 272, icon: Music },
-  { id: 2, title: 'Ocean Waves', artist: 'Nature Sounds Collection', duration: 321, icon: Cloud },
-  { id: 3, title: 'Forest Breeze', artist: 'Nature Sounds Collection', duration: 405, icon: Wind },
+  {
+    id: 1,
+    title: 'Meditation Background',
+    artist: 'Delosound',
+    duration: 300,
+    src: '/audio/delosound-meditation-background-427646.mp3',
+    icon: Music,
+  },
+  {
+    id: 2,
+    title: 'Balance of Energy',
+    artist: 'Grand Project',
+    duration: 300,
+    src: '/audio/grand_project-balance-of-energy-deep-meditation-music-477861.mp3',
+    icon: Cloud,
+  },
+  {
+    id: 3,
+    title: 'Soft Rain Ambient',
+    artist: 'Smccleery',
+    duration: 300,
+    src: '/audio/smccleery-soft-rain-ambient-relaxing-music-253945.mp3',
+    icon: Wind,
+  },
 ];
 
 export function CalmingMusicPage({ onBack }: CalmingMusicPageProps) {
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
-  const [currentTime, setCurrentTime] = useState(84); // 1:24
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(tracks[0].duration);
   const [isRepeat, setIsRepeat] = useState(true);
   const [isShuffle, setIsShuffle] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const currentTrack = tracks[currentTrackIndex];
-  const progress = (currentTime / currentTrack.duration) * 100;
+  const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   useEffect(() => {
-    if (isPlaying) {
-      intervalRef.current = setInterval(() => {
-        setCurrentTime((prev) => {
-          if (prev >= currentTrack.duration) {
-            if (isRepeat) {
-              return 0;
-            }
-            handleNext();
-            return 0;
-          }
-          return prev + 1;
-        });
-      }, 1000);
-    }
+    const audio = audioRef.current;
+    if (!audio) return;
 
-    return () => {
-      if (intervalRef.current) {
-        clearInterval(intervalRef.current);
+    audio.src = currentTrack.src;
+    audio.loop = isRepeat;
+    setCurrentTime(0);
+    setDuration(currentTrack.duration);
+
+    if (isPlaying) {
+      audio.play().catch(() => {
+        setIsPlaying(false);
+      });
+    } else {
+      audio.pause();
+    }
+  }, [currentTrackIndex]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.loop = isRepeat;
+  }, [isRepeat]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (isPlaying) {
+      audio.play().catch(() => {
+        setIsPlaying(false);
+      });
+    } else {
+      audio.pause();
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const handleTimeUpdate = () => {
+      setCurrentTime(Math.floor(audio.currentTime));
+    };
+    const handleLoadedMetadata = () => {
+      if (!Number.isNaN(audio.duration) && audio.duration > 0) {
+        setDuration(Math.floor(audio.duration));
       }
     };
-  }, [isPlaying, currentTrack.duration, isRepeat]);
+    const handleEnded = () => {
+      if (!isRepeat) {
+        handleNext();
+      }
+    };
+
+    audio.addEventListener('timeupdate', handleTimeUpdate);
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
+    audio.addEventListener('ended', handleEnded);
+
+    return () => {
+      audio.removeEventListener('timeupdate', handleTimeUpdate);
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+      audio.removeEventListener('ended', handleEnded);
+    };
+  }, [isRepeat, currentTrackIndex]);
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -70,7 +135,9 @@ export function CalmingMusicPage({ onBack }: CalmingMusicPageProps) {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
-  const togglePlay = () => setIsPlaying(!isPlaying);
+  const togglePlay = () => {
+    setIsPlaying((prev) => !prev);
+  };
 
   const handlePrev = () => {
     setCurrentTrackIndex((prev) => (prev === 0 ? tracks.length - 1 : prev - 1));
@@ -140,7 +207,7 @@ export function CalmingMusicPage({ onBack }: CalmingMusicPageProps) {
               {formatTime(currentTime)}
             </span>
             <span className="text-[11px] text-[var(--color-text-muted)]">
-              {formatTime(currentTrack.duration)}
+              {formatTime(duration)}
             </span>
           </div>
         </div>
@@ -209,6 +276,7 @@ export function CalmingMusicPage({ onBack }: CalmingMusicPageProps) {
                 onClick={() => {
                   setCurrentTrackIndex(tracks.findIndex((t) => t.id === track.id));
                   setCurrentTime(0);
+                  setIsPlaying(true);
                 }}
                 className="w-full p-3 rounded-xl bg-[#242426] flex items-center gap-3"
               >
@@ -228,6 +296,7 @@ export function CalmingMusicPage({ onBack }: CalmingMusicPageProps) {
           })}
         </div>
       </main>
+      <audio ref={audioRef} preload="metadata" />
     </div>
   );
 }

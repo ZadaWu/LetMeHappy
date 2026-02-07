@@ -34,6 +34,17 @@ class Settings(BaseSettings):
     # 上下文配置
     max_context_messages: int = 5
 
+    # Cache / Redis
+    upstash_redis_rest_url: str = ""
+    upstash_redis_rest_token: str = ""
+
+    # Billing
+    billing_monthly_limit: int = 300
+    billing_daily_limit_after_monthly: int = 10
+    wise_monthly_checkout_url: str = ""
+    wise_yearly_checkout_url: str = ""
+    billing_admin_secret: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         """获取 CORS origins 列表"""

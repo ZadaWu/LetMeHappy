@@ -1,5 +1,6 @@
 """Goals API 路由"""
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,6 +19,7 @@ from app.models.schemas import (
 from app.services import firestore_service
 
 router = APIRouter(prefix="/goals", tags=["goals"])
+logger = logging.getLogger(__name__)
 
 
 # =====================================================
@@ -31,8 +33,10 @@ async def create_goal(
     request: GoalCreate,
 ) -> GoalResponse:
     """创建新目标"""
+    logger.info("create_goal request received | uid=%s", current_user.uid)
     goal_data = request.model_dump(exclude_none=True)
     result = await firestore_service.create_goal(current_user.uid, goal_data)
+    logger.info("create_goal success | uid=%s | goal_id=%s", current_user.uid, result.get("id"))
     return GoalResponse(**result)
 
 

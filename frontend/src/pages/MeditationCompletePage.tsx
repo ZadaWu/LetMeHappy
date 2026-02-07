@@ -10,9 +10,9 @@ interface MeditationCompletePageProps {
 }
 
 export function MeditationCompletePage({
-  duration = '10:00',
-  totalSessions = 15,
-  totalTime = '3h',
+  duration,
+  totalSessions,
+  totalTime,
   onJournal,
   onHome,
 }: MeditationCompletePageProps) {

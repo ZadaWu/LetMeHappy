@@ -21,6 +21,7 @@ export interface UserSession {
 
 export type AppMode =
   | 'idle'
+  | 'history'
   | 'mood-check'
   | 'first-aid'
   | 'chat'
@@ -169,7 +170,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   goBack: () => {
     const state = get();
     // Handle navigation based on current mode
-    const actionPages = ['meditation', 'goal', 'music', 'exercise', 'hug', 'journal'];
+    const actionPages = ['history', 'meditation', 'goal', 'music', 'exercise', 'hug', 'journal'];
     const completePages = ['meditation-complete', 'exercise-complete', 'journal-saved', 'goal-checkin-success', 'reminder-saved'];
     const goalPages = ['goal-detail', 'goal-reminder'];
 

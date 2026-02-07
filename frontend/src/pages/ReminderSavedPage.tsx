@@ -26,11 +26,11 @@ interface DetailRow {
 }
 
 export function ReminderSavedPage({
-  goalName = 'Learn a New Language',
-  frequency = 'Daily',
-  time = '09:00 AM',
-  notifications = 'Push, Sound',
-  nextReminderTime = 'Tomorrow at 09:00 AM',
+  goalName,
+  frequency,
+  time,
+  notifications,
+  nextReminderTime,
   onViewGoal,
   onHome,
 }: ReminderSavedPageProps) {

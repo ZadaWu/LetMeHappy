@@ -7,6 +7,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.middleware.auth import get_optional_user, CurrentUser
 from app.models.schemas import ChatRequest, ChatResponse
+from app.services.billing_service import check_and_increment_chat_usage, get_billing_snapshot
 from app.services.llm_service import get_llm_client
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
@@ -24,6 +25,24 @@ async def chat_completions(
     """
     # current_user 可能为 None（未登录）或 CurrentUser（已登录）
     try:
+        if current_user is not None:
+            usage = await get_billing_snapshot(current_user.uid)
+            if not usage.can_chat:
+                raise HTTPException(
+                    status_code=402,
+                    detail={
+                        "code": "CHAT_LIMIT_REACHED",
+                        "message": "Free plan limit reached. Upgrade to continue unlimited chat.",
+                        "usage": {
+                            "monthly_used": usage.monthly_used,
+                            "monthly_limit": usage.monthly_limit,
+                            "daily_used": usage.daily_used,
+                            "daily_limit_after_monthly": usage.daily_limit_after_monthly,
+                        },
+                    },
+                )
+            await check_and_increment_chat_usage(current_user.uid)
+
         llm = get_llm_client()
 
         # 转换 context 格式
@@ -61,6 +80,16 @@ async def chat_completions_stream(
 
     async def generate():
         try:
+            if current_user is not None:
+                usage = await get_billing_snapshot(current_user.uid)
+                if not usage.can_chat:
+                    yield {
+                        "event": "error",
+                        "data": "CHAT_LIMIT_REACHED: Free plan limit reached. Upgrade to continue unlimited chat.",
+                    }
+                    return
+                await check_and_increment_chat_usage(current_user.uid)
+
             llm = get_llm_client()
 
             # 转换 context 格式

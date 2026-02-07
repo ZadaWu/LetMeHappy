@@ -1,18 +1,23 @@
 """Journal API 路由"""
 
+import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.middleware.auth import get_current_user, CurrentUser
 from app.models.schemas import (
     JournalEntryCreate,
+    JournalPolishRequest,
+    JournalPolishResponse,
     JournalEntryResponse,
     JournalEntryUpdate,
 )
 from app.services import firestore_service
+from app.services.llm_service import get_llm_client
 
 router = APIRouter(prefix="/journal", tags=["journal"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("", response_model=JournalEntryResponse)
@@ -22,8 +27,32 @@ async def create_journal_entry(
 ) -> JournalEntryResponse:
     """创建日记条目"""
     entry_data = request.model_dump(exclude_none=True)
-    result = await firestore_service.create_journal_entry(current_user.uid, entry_data)
-    return JournalEntryResponse(**result)
+    logger.info(
+        "Journal create request received | uid=%s | title_len=%s | content_len=%s | mood=%s",
+        current_user.uid,
+        len(entry_data.get("title", "")),
+        len(entry_data.get("content", "")),
+        entry_data.get("mood"),
+    )
+    try:
+        result = await firestore_service.create_journal_entry(current_user.uid, entry_data)
+        logger.info(
+            "Journal create succeeded | uid=%s | entry_id=%s | word_count=%s",
+            current_user.uid,
+            result.get("id"),
+            result.get("word_count"),
+        )
+        return JournalEntryResponse(**result)
+    except Exception:
+        logger.exception(
+            "Journal create failed | uid=%s | title=%r",
+            current_user.uid,
+            entry_data.get("title"),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to create journal entry",
+        )
 
 
 @router.get("", response_model=list[JournalEntryResponse])
@@ -82,3 +111,40 @@ async def delete_journal_entry(
 
     await firestore_service.delete_journal_entry(entry_id)
     return {"success": True, "message": "Journal entry deleted"}
+
+
+@router.post("/polish", response_model=JournalPolishResponse)
+async def polish_journal_entry(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    request: JournalPolishRequest,
+) -> JournalPolishResponse:
+    """AI 润色日记内容"""
+    logger.info(
+        "Journal polish request received | uid=%s | title_len=%s | content_len=%s",
+        current_user.uid,
+        len(request.title or ""),
+        len(request.content),
+    )
+    try:
+        llm = get_llm_client()
+        user_prompt = (
+            "请润色下面的日记内容，要求：\n"
+            "1) 保留原意，不要编造事实；\n"
+            "2) 更自然、更有条理；\n"
+            "3) 不要输出解释，只返回润色后的正文。\n\n"
+            f"标题：{request.title or '（无）'}\n"
+            f"正文：{request.content}"
+        )
+        polished = await llm.chat(user_message=user_prompt, mood=None, context=None)
+        logger.info(
+            "Journal polish succeeded | uid=%s | output_len=%s",
+            current_user.uid,
+            len(polished),
+        )
+        return JournalPolishResponse(polished_content=polished.strip())
+    except Exception:
+        logger.exception("Journal polish failed | uid=%s", current_user.uid)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to polish journal content",
+        )

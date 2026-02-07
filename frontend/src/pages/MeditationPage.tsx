@@ -4,6 +4,7 @@ import { X, SkipBack, Pause, Play, SkipForward } from 'lucide-react';
 
 interface MeditationPageProps {
   onBack: () => void;
+  onComplete: (durationSeconds: number) => void;
 }
 
 type BreathPhase = 'inhale' | 'hold' | 'exhale' | 'rest';
@@ -15,7 +16,7 @@ const breathPhases: { phase: BreathPhase; duration: number; text: string }[] = [
   { phase: 'rest', duration: 2, text: 'Rest...' },
 ];
 
-export function MeditationPage({ onBack }: MeditationPageProps) {
+export function MeditationPage({ onBack, onComplete }: MeditationPageProps) {
   const [isPlaying, setIsPlaying] = useState(true);
   const [timeRemaining, setTimeRemaining] = useState(5 * 60); // 5 minutes in seconds
   const [currentPhaseIndex, setCurrentPhaseIndex] = useState(0);
@@ -44,6 +45,12 @@ export function MeditationPage({ onBack }: MeditationPageProps) {
       }
     };
   }, [isPlaying, timeRemaining, currentPhase.duration]);
+
+  useEffect(() => {
+    if (timeRemaining === 0) {
+      onComplete(totalDuration);
+    }
+  }, [timeRemaining, onComplete, totalDuration]);
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
@@ -181,7 +188,10 @@ export function MeditationPage({ onBack }: MeditationPageProps) {
             )}
           </button>
 
-          <button className="w-14 h-14 rounded-full border border-[var(--color-border-light)] flex items-center justify-center">
+          <button
+            onClick={() => onComplete(totalDuration - timeRemaining)}
+            className="w-14 h-14 rounded-full border border-[var(--color-border-light)] flex items-center justify-center"
+          >
             <SkipForward className="w-6 h-6 text-[var(--color-text-muted)]" />
           </button>
         </div>

@@ -61,6 +61,51 @@ class ChatResponse(BaseModel):
     created_at: datetime = Field(default_factory=datetime.now)
 
 
+class BillingUsageResponse(BaseModel):
+    """Billing usage snapshot."""
+
+    monthly_used: int
+    daily_used: int
+    monthly_limit: int
+    daily_limit_after_monthly: int
+    remaining_this_month: int
+    remaining_today_after_limit: int
+    can_chat: bool
+
+
+class BillingStatusResponse(BaseModel):
+    """Billing status."""
+
+    plan: str
+    status: str
+    provider: str
+    ads_enabled: bool
+    period_ends_at: datetime | None = None
+    usage: BillingUsageResponse
+    updated_at: datetime
+
+
+class BillingSubscribeRequest(BaseModel):
+    """Create checkout link request."""
+
+    cycle: str = Field(..., pattern="^(monthly|yearly)$")
+
+
+class BillingSubscribeResponse(BaseModel):
+    """Checkout link response."""
+
+    plan: str
+    provider: str
+    checkout_url: str
+
+
+class BillingAdminActivateRequest(BaseModel):
+    """Admin activation request."""
+
+    user_id: str = Field(..., min_length=1)
+    cycle: str = Field(..., pattern="^(monthly|yearly)$")
+
+
 # =====================================================
 # Mood 相关模型
 # =====================================================
@@ -272,6 +317,19 @@ class JournalEntryUpdate(BaseModel):
     tags: list[str] | None = None
 
 
+class JournalPolishRequest(BaseModel):
+    """日记润色请求"""
+
+    title: str | None = Field(default=None, max_length=200)
+    content: str = Field(..., min_length=1, max_length=10000)
+
+
+class JournalPolishResponse(BaseModel):
+    """日记润色响应"""
+
+    polished_content: str
+
+
 # =====================================================
 # Meditation 相关模型
 # =====================================================
@@ -319,3 +377,11 @@ class UserStatsResponse(BaseModel):
     active_goals: int
     completed_goals: int
     meditation: MeditationStatsResponse
+
+
+class WarmHugResponse(BaseModel):
+    """暖抱抱响应"""
+
+    success: bool
+    message: str
+    recorded_at: datetime = Field(default_factory=datetime.now)

@@ -3,7 +3,14 @@ import { useState, useRef, useEffect } from 'react';
 import { ArrowLeft, Send, Mic, Heart, CloudRain, Flame, Frown } from 'lucide-react';
 import { BreathingCircle } from '../components/animation';
 import { useAppStore } from '../stores/useAppStore';
-import { sendChatMessage, type ChatMessage } from '../services/api';
+import {
+  sendChatMessage,
+  getBillingStatus,
+  createBillingCheckout,
+  ApiError,
+  type ChatMessage,
+  type BillingStatusResponse,
+} from '../services/api';
 
 // Mood badge config
 const moodBadgeConfig: Record<string, { icon: React.ComponentType<{ className?: string }>; text: string }> = {
@@ -25,6 +32,10 @@ function MessageBubble({ role, content, timestamp, isTyping }: MessageBubbleProp
   }
 
   const isUser = role === 'user';
+
+  const formattedTime = timestamp
+    ? timestamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : '';
 
   return (
     <motion.div
@@ -88,7 +99,7 @@ function MessageBubble({ role, content, timestamp, isTyping }: MessageBubbleProp
                   isUser ? 'text-[var(--color-text-inverse)]/50 text-right' : 'text-[var(--color-text-muted)]'
                 }`}
               >
-                Just now
+                {formattedTime}
               </p>
             )}
           </>
@@ -124,6 +135,9 @@ export function FirstAidPage() {
     useAppStore();
   const [showBreathing, setShowBreathing] = useState(false);
   const [input, setInput] = useState('');
+  const [billing, setBilling] = useState<BillingStatusResponse | null>(null);
+  const [showPaywall, setShowPaywall] = useState(false);
+  const [checkoutLoading, setCheckoutLoading] = useState<'monthly' | 'yearly' | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const moodBadge = moodBadgeConfig[currentMood || 'sad'] || moodBadgeConfig.sad;
@@ -137,6 +151,30 @@ export function FirstAidPage() {
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const status = await getBillingStatus();
+        setBilling(status);
+        setShowPaywall(!status.usage.can_chat);
+      } catch {
+        setBilling(null);
+      }
+    })();
+  }, []);
+
+  const openCheckout = async (cycle: 'monthly' | 'yearly') => {
+    try {
+      setCheckoutLoading(cycle);
+      const payload = await createBillingCheckout(cycle);
+      window.open(payload.checkout_url, '_blank', 'noopener,noreferrer');
+    } catch (error) {
+      console.error('Checkout error:', error);
+    } finally {
+      setCheckoutLoading(null);
+    }
+  };
 
   const handleSendMessage = async (content: string) => {
     if (!content.trim()) return;
@@ -163,9 +201,31 @@ export function FirstAidPage() {
         role: 'assistant',
         content: response.message,
       });
+      try {
+        const status = await getBillingStatus();
+        setBilling(status);
+      } catch {
+        // keep current billing snapshot
+      }
     } catch (error) {
       console.error('API call failed, using fallback:', error);
       setTyping(false);
+
+      if (error instanceof ApiError && error.code === 'CHAT_LIMIT_REACHED') {
+        setShowPaywall(true);
+        try {
+          const status = await getBillingStatus();
+          setBilling(status);
+        } catch {
+          // ignore
+        }
+        addMessage({
+          role: 'assistant',
+          content: 'You have reached the free chat limit. Upgrade for unlimited support anytime.',
+        });
+        return;
+      }
+
       addMessage({
         role: 'assistant',
         content: getFallbackResponse(content, currentMood, messages.length),
@@ -187,9 +247,9 @@ export function FirstAidPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--color-bg-primary)] flex flex-col">
+    <div className="h-screen bg-[var(--color-bg-primary)] flex flex-col overflow-hidden">
       {/* Header */}
-      <header className="flex items-center gap-4 pt-[60px] pb-4 px-7 bg-[var(--color-bg-secondary)] border-b border-[#2A2A2C]">
+      <header className="shrink-0 sticky top-0 z-20 flex items-center gap-4 pt-[60px] pb-4 px-7 bg-[var(--color-bg-secondary)] border-b border-[#2A2A2C]">
         <button
           onClick={exitFirstAidMode}
           className="w-10 h-10 rounded-[20px] flex items-center justify-center"
@@ -245,7 +305,7 @@ export function FirstAidPage() {
       </AnimatePresence>
 
       {/* Chat Area */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5">
+      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
         {/* Mood Badge */}
         <div className="flex justify-center">
           <div className="flex items-center gap-2 px-4 py-2 rounded-[20px] bg-[#2A2A2C]">
@@ -283,9 +343,38 @@ export function FirstAidPage() {
       </div>
 
       {/* Input Area */}
+      {showPaywall && billing && (
+        <div className="shrink-0 px-5 py-3 bg-[var(--color-bg-secondary)] border-t border-[#2A2A2C]">
+          <div className="rounded-2xl border border-[#3A3A3C] p-4 bg-[#1F1F21]">
+            <p className="text-sm font-medium text-[var(--color-text-primary)]">Free limit reached</p>
+            <p className="text-xs text-[var(--color-text-muted)] mt-1">
+              Used {billing.usage.monthly_used}/{billing.usage.monthly_limit} this month.
+              Daily fallback: {billing.usage.daily_used}/{billing.usage.daily_limit_after_monthly}.
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button
+                onClick={() => void openCheckout('monthly')}
+                disabled={checkoutLoading !== null}
+                className="flex-1 h-10 rounded-xl text-sm font-semibold text-[var(--color-bg-primary)]"
+                style={{ background: 'linear-gradient(135deg, #C9A962 0%, #8B7845 100%)' }}
+              >
+                {checkoutLoading === 'monthly' ? 'Opening...' : '$5.99 / month'}
+              </button>
+              <button
+                onClick={() => void openCheckout('yearly')}
+                disabled={checkoutLoading !== null}
+                className="flex-1 h-10 rounded-xl border border-[#4A4A4C] text-sm font-semibold text-[var(--color-text-primary)]"
+              >
+                {checkoutLoading === 'yearly' ? 'Opening...' : '$49.99 / year'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
-        className="flex items-center gap-3 px-5 py-4 pb-8 bg-[var(--color-bg-secondary)] border-t border-[#2A2A2C]"
+        className="shrink-0 sticky bottom-0 z-20 flex items-center gap-3 px-5 py-4 pb-8 bg-[var(--color-bg-secondary)] border-t border-[#2A2A2C]"
       >
         <div className="flex-1 flex items-center h-12 px-[18px] rounded-[24px] bg-[var(--color-bg-primary)] border border-[var(--color-border-light)]">
           <input

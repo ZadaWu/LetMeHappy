@@ -5,6 +5,7 @@ interface SessionCompletePageProps {
   type: 'breathing' | 'exercise';
   duration: string;
   cycles: number;
+  cyclesLabel?: string;
   stressChange: string;
   onChat: () => void;
   onJournal: () => void;
@@ -21,13 +22,19 @@ interface NextAction {
 }
 
 export function SessionCompletePage({
-  duration = '5:00',
-  cycles = 12,
-  stressChange = '-15%',
+  type,
+  duration,
+  cycles,
+  cyclesLabel,
+  stressChange,
   onChat,
   onJournal,
   onHome,
 }: SessionCompletePageProps) {
+  const detailText = type === 'breathing'
+    ? "You've completed your breathing exercise.\nYour mind is clearer now."
+    : "You've completed your release exercise.\nGreat job channeling your energy.";
+
   const nextActions: NextAction[] = [
     {
       icon: MessageCircle,
@@ -80,7 +87,7 @@ export function SessionCompletePage({
             Well Done!
           </h2>
           <p className="text-sm text-[var(--color-text-muted)] text-center leading-relaxed max-w-[280px]">
-            You've completed your breathing exercise.{'\n'}Your mind is clearer now.
+            {detailText}
           </p>
         </div>
       </motion.div>
@@ -102,7 +109,7 @@ export function SessionCompletePage({
           <span className="font-serif text-[28px] font-semibold text-[#B85454]">
             {cycles}
           </span>
-          <span className="text-xs text-[var(--color-text-muted)]">Breath Cycles</span>
+          <span className="text-xs text-[var(--color-text-muted)]">{cyclesLabel || 'Cycles'}</span>
         </div>
         <div className="flex-1 bg-[#242426] rounded-2xl p-5 flex flex-col items-center gap-2">
           <span className="font-serif text-[28px] font-semibold text-[#6E9E6E]">
