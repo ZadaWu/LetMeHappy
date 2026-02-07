@@ -22,7 +22,11 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 
 // Set persistence to local (stays logged in after browser close)
-setPersistence(auth, browserLocalPersistence);
+setPersistence(auth, browserLocalPersistence).catch((err) => {
+  // iOS WKWebView may reject browserLocalPersistence in some environments.
+  // Do not block app bootstrap on persistence fallback.
+  console.warn('setPersistence failed, continue with default persistence:', err);
+});
 
 // Google Auth Provider
 export const googleProvider = new GoogleAuthProvider();
